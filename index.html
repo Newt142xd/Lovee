@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Te Amo - Fuegos Artificiales</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,700&family=Dancing+Script:wght@700&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #04000a;
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+    font-family: 'Dancing Script', cursive;
+  }
+  canvas { display: block; position: fixed; inset: 0; }
+
+  /* Texto central "Te Amo" grande */
+  .center-text {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    pointer-events: none;
+    z-index: 10;
+  }
+  .main-title {
+    font-family: 'Playfair Display', serif;
+    font-style: italic;
+    font-size: clamp(3rem, 10vw, 6.5rem);
+    background: linear-gradient(135deg, #ffe0e9, #ff6b9d, #ff1a5c, #c9184a);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    filter: drop-shadow(0 0 20px #ff1a5caa);
+    animation: pulse-text 2s ease-in-out infinite;
+    line-height: 1;
+  }
+  .sub {
+    font-family: 'Dancing Script', cursive;
+    font-size: clamp(1rem, 3vw, 1.6rem);
+    color: #ff8fab;
+    letter-spacing: 0.15em;
+    margin-top: 0.3rem;
+    animation: pulse-text 2s ease-in-out infinite 0.5s;
+  }
+  @keyframes pulse-text {
+    0%, 100% { opacity: 1; filter: drop-shadow(0 0 15px #ff1a5c99); }
+    50%       { opacity: 0.85; filter: drop-shadow(0 0 35px #ff1a5cee); }
+  }
+
+  /* "te amo" flotantes */
+  .floating-love {
+    position: fixed;
+    pointer-events: none;
+    font-family: 'Dancing Script', cursive;
+    font-weight: 700;
+    white-space: nowrap;
+    z-index: 5;
+    animation: float-love var(--dur) ease-in-out forwards;
+  }
+  @keyframes float-love {
+    0%   { opacity: 0; transform: translate(0, 0) scale(0.3) rotate(var(--rot)); }
+    15%  { opacity: 1; transform: translate(var(--tx1), var(--ty1)) scale(1) rotate(var(--rot)); }
+    85%  { opacity: 1; transform: translate(var(--tx2), var(--ty2)) scale(1) rotate(var(--rot)); }
+    100% { opacity: 0; transform: translate(var(--tx3), var(--ty3)) scale(0.8) rotate(var(--rot)); }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+
+<div class="center-text">
+  <div class="main-title">Te Amo</div>
+  <div class="sub">♡Feliz 10 meses mi amor ♡</div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W = canvas.width = window.innerWidth;
+let H = canvas.height = window.innerHeight;
+window.addEventListener('resize', () => { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; });
+
+// ─── Utilidades ───────────────────────────────────────────────
+function rnd(a, b) { return a + Math.random() * (b - a); }
+function rndInt(a, b) { return Math.floor(rnd(a, b + 1)); }
+
+// Colores festivos románticos
+const PALETTES = [
+  ['#ff1a5c','#ff6b9d','#ffb3cc','#fff0f5'],
+  ['#ff4500','#ffaa00','#ffe066','#fff9cc'],
+  ['#cc00ff','#ff44aa','#ff88cc','#ffe0f0'],
+  ['#00cfff','#ff1a5c','#ffffff','#ffddee'],
+  ['#ff6b35','#ff1a5c','#ff9ede','#ffe6f0'],
+  ['#ffd700','#ff6600','#ff0066','#ffffff'],
+];
+
+// ─── Forma de corazón ─────────────────────────────────────────
+// Puntos en una curva de corazón paramétrica
+function heartPoint(t, cx, cy, size) {
+  const x = size * 16 * Math.pow(Math.sin(t), 3);
+  const y = -size * (13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t));
+  return { x: cx + x, y: cy + y };
+}
+
+// ─── Clases ───────────────────────────────────────────────────
+class Particle {
+  constructor(x, y, color, vx, vy, type = 'dot') {
+    this.x = x; this.y = y;
+    this.vx = vx; this.vy = vy;
+    this.color = color;
+    this.alpha = 1;
+    this.type = type;
+    this.radius = type === 'star' ? rnd(2, 4) : rnd(1.5, 3.5);
+    this.decay = rnd(0.012, 0.022);
+    this.gravity = 0.04;
+    this.trail = [];
+    this.text = null;
+  }
+  update() {
+    this.trail.push({ x: this.x, y: this.y, alpha: this.alpha });
+    if (this.trail.length > 6) this.trail.shift();
+    this.x += this.vx;
+    this.y += this.vy;
+    this.vy += this.gravity;
+    this.vx *= 0.985;
+    this.alpha -= this.decay;
+  }
+  draw() {
+    if (this.alpha <= 0) return;
+    // Estela
+    for (let i = 0; i < this.trail.length; i++) {
+      const t = this.trail[i];
+      const a = (i / this.trail.length) * this.alpha * 0.4;
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.fillStyle = this.color;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, this.radius * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.globalAlpha = this.alpha;
+    ctx.fillStyle = this.color;
+    if (this.type === 'star') {
+      drawStar(ctx, this.x, this.y, this.radius * 2);
+    } else if (this.type === 'heart') {
+      drawMiniHeart(ctx, this.x, this.y, this.radius * 1.8);
+    } else {
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+      ctx.fill();
+      // Brillo
+      ctx.globalAlpha = this.alpha * 0.4;
+      ctx.shadowColor = this.color;
+      ctx.shadowBlur = 6;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  dead() { return this.alpha <= 0; }
+}
+
+class Rocket {
+  constructor() {
+    this.reset();
+  }
+  reset() {
+    this.x = rnd(W * 0.15, W * 0.85);
+    this.y = H + 10;
+    this.tx = rnd(W * 0.15, W * 0.85);
+    this.ty = rnd(H * 0.08, H * 0.55);
+    const angle = Math.atan2(this.ty - this.y, this.tx - this.x);
+    const speed = rnd(9, 14);
+    this.vx = Math.cos(angle) * speed;
+    this.vy = Math.sin(angle) * speed;
+    this.palette = PALETTES[rndInt(0, PALETTES.length - 1)];
+    this.trail = [];
+    this.exploded = false;
+    this.alpha = 1;
+    // Tipo de explosión
+    const types = ['heart', 'heart', 'heart', 'circle', 'circle', 'star_burst'];
+    this.explosionType = types[rndInt(0, types.length - 1)];
+  }
+  update() {
+    this.trail.push({ x: this.x, y: this.y });
+    if (this.trail.length > 12) this.trail.shift();
+    this.x += this.vx;
+    this.y += this.vy;
+    this.vy += 0.15;
+    if (this.vy >= 0 || this.y <= this.ty) {
+      this.explode();
+    }
+  }
+  explode() {
+    this.exploded = true;
+    const cx = this.x, cy = this.y;
+    const palette = this.palette;
+
+    if (this.explosionType === 'heart') {
+      explodeHeart(cx, cy, palette);
+    } else if (this.explosionType === 'star_burst') {
+      explodeStarburst(cx, cy, palette);
+    } else {
+      explodeCircle(cx, cy, palette);
+    }
+
+    // Spawnear "te amo" flotante
+    spawnTeAmo(cx, cy, palette[rndInt(0, palette.length - 1)]);
+  }
+  draw() {
+    if (this.exploded) return;
+    // Estela del cohete
+    for (let i = 0; i < this.trail.length; i++) {
+      const t = this.trail[i];
+      const a = (i / this.trail.length) * 0.8;
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.fillStyle = '#ffeeaa';
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, 2 * (i / this.trail.length), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#fff';
+    ctx.shadowColor = '#ffaaaa';
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ─── Explosiones ──────────────────────────────────────────────
+let particles = [];
+
+function explodeHeart(cx, cy, palette) {
+  const count = rndInt(100, 160);
+  for (let i = 0; i < count; i++) {
+    const t = (i / count) * Math.PI * 2;
+    const hp = heartPoint(t, 0, 0, rnd(3.2, 4.5));
+    const speed = rnd(0.5, 2.5);
+    const noise = rnd(-0.6, 0.6);
+    const vx = (hp.x / 40) * speed + noise * 0.3;
+    const vy = (hp.y / 40) * speed + noise * 0.3;
+    const color = palette[rndInt(0, palette.length - 1)];
+    const type = Math.random() < 0.25 ? 'heart' : Math.random() < 0.5 ? 'star' : 'dot';
+    const p = new Particle(cx, cy, color, vx, vy, type);
+    p.decay = rnd(0.008, 0.018);
+    particles.push(p);
+  }
+  // Anillo exterior brillante
+  for (let i = 0; i < 60; i++) {
+    const angle = (i / 60) * Math.PI * 2;
+    const speed = rnd(4, 6);
+    const p = new Particle(cx, cy, '#ffffff', Math.cos(angle)*speed, Math.sin(angle)*speed, 'dot');
+    p.radius = rnd(1, 2);
+    p.decay = rnd(0.03, 0.05);
+    p.gravity = 0.06;
+    particles.push(p);
+  }
+}
+
+function explodeCircle(cx, cy, palette) {
+  const count = rndInt(80, 120);
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = rnd(2, 5);
+    const color = palette[rndInt(0, palette.length - 1)];
+    const type = Math.random() < 0.3 ? 'star' : 'dot';
+    const p = new Particle(cx, cy, color, Math.cos(angle)*speed, Math.sin(angle)*speed, type);
+    particles.push(p);
+  }
+}
+
+function explodeStarburst(cx, cy, palette) {
+  const arms = rndInt(6, 10);
+  const perArm = rndInt(12, 20);
+  for (let a = 0; a < arms; a++) {
+    const baseAngle = (a / arms) * Math.PI * 2;
+    for (let j = 0; j < perArm; j++) {
+      const speed = rnd(1, 5) * (j / perArm);
+      const spread = rnd(-0.15, 0.15);
+      const angle = baseAngle + spread;
+      const color = palette[a % palette.length];
+      const p = new Particle(cx, cy, color, Math.cos(angle)*speed, Math.sin(angle)*speed, j % 3 === 0 ? 'star' : 'dot');
+      p.decay = rnd(0.01, 0.02);
+      particles.push(p);
+    }
+  }
+}
+
+// ─── Dibujar formas ───────────────────────────────────────────
+function drawStar(ctx, x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 5; i++) {
+    const outerAngle = (i * 2 * Math.PI / 5) - Math.PI / 2;
+    const innerAngle = outerAngle + Math.PI / 5;
+    if (i === 0) ctx.moveTo(x + r * Math.cos(outerAngle), y + r * Math.sin(outerAngle));
+    else ctx.lineTo(x + r * Math.cos(outerAngle), y + r * Math.sin(outerAngle));
+    ctx.lineTo(x + (r*0.4) * Math.cos(innerAngle), y + (r*0.4) * Math.sin(innerAngle));
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawMiniHeart(ctx, x, y, size) {
+  ctx.beginPath();
+  ctx.moveTo(x, y + size * 0.3);
+  ctx.bezierCurveTo(x, y - size * 0.1, x - size, y - size * 0.1, x - size, y + size * 0.3);
+  ctx.bezierCurveTo(x - size, y + size * 0.7, x, y + size * 1.1, x, y + size * 1.4);
+  ctx.bezierCurveTo(x, y + size * 1.1, x + size, y + size * 0.7, x + size, y + size * 0.3);
+  ctx.bezierCurveTo(x + size, y - size * 0.1, x, y - size * 0.1, x, y + size * 0.3);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// ─── Texto "te amo" flotante ───────────────────────────────────
+const MESSAGES = [
+  'te amo', 'Te Amo', 'TE AMO', 'Te Amo ♥',
+  'te amo mucho', 'siempre', 'para siempre',
+  'mi amor', 'amor mío', '♥ te amo ♥', 'eres mi todo',
+  'te adoro', 'mi vida', 'mi corazón',
+];
+
+function spawnTeAmo(cx, cy, color) {
+  const el = document.createElement('div');
+  el.className = 'floating-love';
+  const msg = MESSAGES[rndInt(0, MESSAGES.length - 1)];
+  el.textContent = msg;
+  const size = rnd(0.9, 2.2);
+  el.style.fontSize = size + 'rem';
+  el.style.color = color;
+  el.style.textShadow = `0 0 10px ${color}, 0 0 20px ${color}`;
+  el.style.left = cx + 'px';
+  el.style.top = cy + 'px';
+
+  const dur = rnd(2.5, 4.5);
+  const tx1 = rnd(-80, 80); const ty1 = rnd(-80, -30);
+  const tx2 = rnd(-120, 120); const ty2 = rnd(-180, -80);
+  const tx3 = rnd(-160, 160); const ty3 = rnd(-250, -150);
+  const rot = rnd(-20, 20);
+  el.style.setProperty('--dur', dur + 's');
+  el.style.setProperty('--tx1', tx1 + 'px'); el.style.setProperty('--ty1', ty1 + 'px');
+  el.style.setProperty('--tx2', tx2 + 'px'); el.style.setProperty('--ty2', ty2 + 'px');
+  el.style.setProperty('--tx3', tx3 + 'px'); el.style.setProperty('--ty3', ty3 + 'px');
+  el.style.setProperty('--rot', rot + 'deg');
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), dur * 1000);
+}
+
+// ─── Cohetes ──────────────────────────────────────────────────
+let rockets = [];
+let lastRocket = 0;
+
+function launchRocket() {
+  rockets.push(new Rocket());
+}
+
+// ─── Corazón grande de fondo (trazado) ────────────────────────
+class HeartOutline {
+  constructor() {
+    this.points = [];
+    const n = 300;
+    for (let i = 0; i < n; i++) {
+      const t = (i / n) * Math.PI * 2;
+      const p = heartPoint(t, W/2, H/2 - H*0.04, Math.min(W, H) * 0.028);
+      this.points.push({ ...p, alpha: 0, delay: i * 2 });
+    }
+    this.time = 0;
+  }
+  update() { this.time++; }
+  draw() {
+    for (const pt of this.points) {
+      if (this.time < pt.delay * 0.5) continue;
+      pt.alpha = Math.min(1, pt.alpha + 0.02);
+      const pulse = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(this.time * 0.04));
+      ctx.save();
+      ctx.globalAlpha = pt.alpha * pulse * 0.18;
+      ctx.fillStyle = '#ff1a5c';
+      ctx.shadowColor = '#ff1a5c';
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
+const heartOutline = new HeartOutline();
+
+// ─── Loop principal ───────────────────────────────────────────
+let frame = 0;
+function loop() {
+  requestAnimationFrame(loop);
+  frame++;
+
+  // Fondo con desvanecimiento
+  ctx.fillStyle = 'rgba(4, 0, 10, 0.18)';
+  ctx.fillRect(0, 0, W, H);
+
+  // Corazón de fondo
+  heartOutline.update();
+  heartOutline.draw();
+
+  // Lanzar cohetes
+  const interval = frame < 180 ? 18 : 40;
+  if (frame % interval === 0 && rockets.length < 10) {
+    launchRocket();
+    if (frame < 120) launchRocket(); // Más al inicio
+  }
+
+  // Actualizar cohetes
+  rockets = rockets.filter(r => {
+    r.update();
+    r.draw();
+    return !r.exploded;
+  });
+
+  // Actualizar partículas
+  particles = particles.filter(p => {
+    p.update();
+    p.draw();
+    return !p.dead();
+  });
+}
+
+// Iniciar con varios cohetes
+for (let i = 0; i < 5; i++) {
+  setTimeout(() => launchRocket(), i * 300);
+}
+
+loop();
+</script>
+</body>
+</html>
